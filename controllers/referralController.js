@@ -1,6 +1,7 @@
 import Referral from "../models/referral.js";
 import Registration from "../models/regsitration.js";
 import PaymentRequest from "../models/paymentRequest.js";
+import AmbassadorClaim from "../models/ambassadorClaim.js";
 import mongoose from "mongoose";
 
 // Get referral statistics and list for a user
@@ -589,6 +590,229 @@ export const getMyPaymentRequests = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error fetching payment requests",
+      error: error.message
+    });
+  }
+};
+
+// ==========================================
+// CAMPUS AMBASSADOR REWARD KIT CONTROLLERS
+// ==========================================
+
+// Student: Claim Campus Ambassador Kit (Eligible after 10 referrals)
+export const claimAmbassadorReward = async (req, res) => {
+  try {
+    const currentUser = req.user || req.student;
+    const studentId = currentUser?._id || currentUser?.id;
+
+    if (!currentUser || !studentId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required"
+      });
+    }
+
+    const { tshirtSize, phone, deliveryAddress, city, state, pincode } = req.body;
+
+    if (!phone || !deliveryAddress || !city || !pincode) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone, delivery address, city, and pincode are required"
+      });
+    }
+
+    // Verify referral count is at least 10
+    const referralCount = await Referral.countDocuments({ referrer: studentId });
+
+    if (referralCount < 10) {
+      return res.status(400).json({
+        success: false,
+        message: `You need at least 10 referrals to unlock and claim the Campus Ambassador Kit! (Current: ${referralCount})`
+      });
+    }
+
+    // Check if already claimed
+    const existingClaim = await AmbassadorClaim.findOne({ student: studentId });
+    if (existingClaim) {
+      return res.status(400).json({
+        success: false,
+        message: `You have already submitted a claim for the Campus Ambassador Kit. Current status: ${existingClaim.status}`
+      });
+    }
+
+    const claim = await AmbassadorClaim.create({
+      student: studentId,
+      referralCount,
+      tshirtSize: tshirtSize || 'L',
+      phone: phone.trim(),
+      deliveryAddress: deliveryAddress.trim(),
+      city: city.trim(),
+      state: state ? state.trim() : 'Uttar Pradesh',
+      pincode: pincode.trim(),
+      status: 'pending'
+    });
+
+    const populatedClaim = await AmbassadorClaim.findById(claim._id).populate({
+      path: 'student',
+      select: 'studentName userid mobile email'
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Campus Ambassador Reward Kit claimed successfully!',
+      data: populatedClaim
+    });
+  } catch (error) {
+    console.error("Error claiming ambassador reward:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error processing ambassador claim",
+      error: error.message
+    });
+  }
+};
+
+// Student: Get my Ambassador Claim & Eligibility
+export const getMyAmbassadorClaim = async (req, res) => {
+  try {
+    const currentUser = req.user || req.student;
+    const studentId = currentUser?._id || currentUser?.id;
+
+    if (!currentUser || !studentId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required"
+      });
+    }
+
+    const referralCount = await Referral.countDocuments({ referrer: studentId });
+    const claim = await AmbassadorClaim.findOne({ student: studentId })
+      .populate('processedBy', 'name email')
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        claim,
+        eligible: referralCount >= 10,
+        referralCount,
+        target: 10
+      }
+    });
+  } catch (error) {
+    console.error("Error fetching ambassador claim:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error fetching ambassador claim",
+      error: error.message
+    });
+  }
+};
+
+// Admin: Get all Ambassador Claims
+export const getAmbassadorClaims = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    const sessionYear = req.headers["x-session-year"] || req.query.sessionYear;
+
+    const filter = {};
+    if (status && status !== 'All') {
+      filter.status = status;
+    }
+
+    if (sessionYear && sessionYear !== "All" && sessionYear !== "") {
+      const yearInt = parseInt(sessionYear, 10);
+      if (!isNaN(yearInt)) {
+        const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
+        const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+        filter.createdAt = { $gte: start, $lte: end };
+      }
+    }
+
+    let claims = await AmbassadorClaim.find(filter)
+      .populate({
+        path: 'student',
+        select: 'studentName userid mobile email technology collegeName branch',
+        populate: [
+          { path: 'technology', select: 'name' },
+          { path: 'collegeName', select: 'name' }
+        ]
+      })
+      .populate('processedBy', 'name email')
+      .sort({ createdAt: -1 });
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      claims = claims.filter(c => 
+        c.student?.studentName?.toLowerCase().includes(q) ||
+        c.student?.userid?.toLowerCase().includes(q) ||
+        c.phone?.includes(q) ||
+        c.city?.toLowerCase().includes(q)
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: claims
+    });
+  } catch (error) {
+    console.error("Error fetching ambassador claims:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error fetching ambassador claims",
+      error: error.message
+    });
+  }
+};
+
+// Admin: Update Ambassador Claim Status (Approve / Ship / Deliver / Reject)
+export const updateAmbassadorClaimStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, courierTracking, remarks } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid claim ID required"
+      });
+    }
+
+    const updateFields = {
+      status,
+      processedBy: req.user?._id,
+      processedAt: new Date()
+    };
+
+    if (courierTracking !== undefined) updateFields.courierTracking = courierTracking.trim();
+    if (remarks !== undefined) updateFields.remarks = remarks.trim();
+
+    const updatedClaim = await AmbassadorClaim.findByIdAndUpdate(
+      id,
+      { $set: updateFields },
+      { new: true }
+    ).populate({
+      path: 'student',
+      select: 'studentName userid mobile email'
+    });
+
+    if (!updatedClaim) {
+      return res.status(404).json({
+        success: false,
+        message: "Ambassador claim not found"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Ambassador claim ${status} successfully`,
+      data: updatedClaim
+    });
+  } catch (error) {
+    console.error("Error updating ambassador claim status:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error updating ambassador claim status",
       error: error.message
     });
   }
