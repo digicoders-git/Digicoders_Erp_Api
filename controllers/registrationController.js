@@ -2289,7 +2289,19 @@ export const RegistrationByWebDirect = async (req, res) => {
       amount,
       tnxId,
       paymentMethod,
+      referralCode,
     } = req.body;
+
+    // Check referral code
+    let referredBy = null;
+    let cleanReferralCode = null;
+    if (referralCode && referralCode.trim()) {
+      cleanReferralCode = referralCode.trim().toUpperCase();
+      const referrer = await Registration.findOne({ userid: cleanReferralCode });
+      if (referrer) {
+        referredBy = referrer._id;
+      }
+    }
 
     const files = req.files || {};
     let imageUrl = null;
@@ -2347,9 +2359,58 @@ export const RegistrationByWebDirect = async (req, res) => {
       paymentMethod: paymentMethod || "cash",
       gender,
       hrName,
+      referralCode: cleanReferralCode,
+      referredBy: referredBy,
     });
 
     const savedRegistration = await newRegistration.save();
+
+    // Process referral rewards if applicable
+    if (referredBy && cleanReferralCode) {
+      try {
+        const trainingDoc = await Registration.findById(savedRegistration._id).populate("training");
+        const trainingName = trainingDoc?.training?.name?.toLowerCase() || "";
+        
+        let trainingType = "summer";
+        let rewardAmount = 0;
+        
+        if (trainingName.includes("apprenticeship")) {
+          trainingType = "apprenticeship";
+          const apprenticeshipCount = await Referral.countDocuments({
+            referrer: referredBy,
+            trainingType: "apprenticeship"
+          });
+          if (apprenticeshipCount < 5) {
+            rewardAmount = 200;
+          } else {
+            rewardAmount = 500;
+          }
+        } else {
+          trainingType = "summer";
+          const summerCount = await Referral.countDocuments({
+            referrer: referredBy,
+            trainingType: "summer"
+          });
+          if (summerCount < 5) {
+            rewardAmount = 100;
+          } else {
+            rewardAmount = 200;
+          }
+        }
+        
+        await Referral.create({
+          referrer: referredBy,
+          referred: savedRegistration._id,
+          referralCode: cleanReferralCode,
+          trainingType: trainingType,
+          rewardAmount: rewardAmount,
+          status: "pending"
+        });
+        console.log(`Web direct referral reward created: ₹${rewardAmount} for ${trainingType} (Referrer: ${cleanReferralCode})`);
+      } catch (referralErr) {
+        console.error("Web direct referral processing error:", referralErr);
+      }
+    }
 
     let razorpayOrder = null;
     if (paymentMethod === "online" && razorpay) {
