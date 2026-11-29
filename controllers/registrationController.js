@@ -279,10 +279,10 @@ export const addRegistration = async (req, res) => {
             trainingType: 'apprenticeship'
           });
           
-          if (apprenticeshipCount < 5) {
-            rewardAmount = 200; // First 5 apprenticeship referrals
+          if (apprenticeshipCount < 10) {
+            rewardAmount = 200; // First 10 apprenticeship referrals (1st - 10th)
           } else {
-            rewardAmount = 500; // After 5 apprenticeship referrals (6th onwards)
+            rewardAmount = 500; // After 10 apprenticeship referrals (11th onwards)
           }
         } else {
           trainingType = 'summer';
@@ -292,12 +292,10 @@ export const addRegistration = async (req, res) => {
             trainingType: 'summer'
           });
           
-          if (summerCount < 5) {
-            rewardAmount = 100; // First 5 summer referrals
-          } else if (summerCount < 20) {
-            rewardAmount = 200; // 6-20 summer referrals
+          if (summerCount < 10) {
+            rewardAmount = 100; // First 10 summer referrals (1st - 10th)
           } else {
-            rewardAmount = 200; // After 20 summer referrals (keep at 200)
+            rewardAmount = 200; // After 10 summer referrals (11th onwards)
           }
         }
         
@@ -2380,7 +2378,7 @@ export const RegistrationByWebDirect = async (req, res) => {
             referrer: referredBy,
             trainingType: "apprenticeship"
           });
-          if (apprenticeshipCount < 5) {
+          if (apprenticeshipCount < 10) {
             rewardAmount = 200;
           } else {
             rewardAmount = 500;
@@ -2391,7 +2389,7 @@ export const RegistrationByWebDirect = async (req, res) => {
             referrer: referredBy,
             trainingType: "summer"
           });
-          if (summerCount < 5) {
+          if (summerCount < 10) {
             rewardAmount = 100;
           } else {
             rewardAmount = 200;
