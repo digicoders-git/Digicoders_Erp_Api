@@ -1921,8 +1921,6 @@ export const getStudentDueFees = async (req, res) => {
       dctId: student.userid,
       name: student.studentName,
       dueAmount: student.dueAmount || 0,
-      totalFee: student.finalFee || 0,
-      paidAmount: student.paidAmount || 0,
       feeStatus: student.trainingFeeStatus || "pending",
     });
   } catch (error) {
