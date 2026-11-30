@@ -1883,3 +1883,152 @@ export const getCashReportAnalysis = async (req, res) => {
     });
   }
 };
+
+// ─────────────────────────────────────────────
+// PUBLIC API: Get student due fees by mobile / DCT ID
+// GET /api/fee/student-due/:identifier
+// ─────────────────────────────────────────────
+export const getStudentDueFees = async (req, res) => {
+  try {
+    const identifier = (
+      req.params.identifier ||
+      req.query.identifier ||
+      req.body?.identifier ||
+      ""
+    ).trim();
+
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: "Mobile number ya DCT ID required hai.",
+      });
+    }
+
+    const student = await Registration.findOne({
+      $or: [{ mobile: identifier }, { userid: identifier.toUpperCase() }],
+      status: { $ne: "rejected" },
+    }).select("userid studentName dueAmount finalFee paidAmount trainingFeeStatus");
+
+    if (!student) {
+      return res.status(200).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      dctId: student.userid,
+      name: student.studentName,
+      dueAmount: student.dueAmount || 0,
+      totalFee: student.finalFee || 0,
+      paidAmount: student.paidAmount || 0,
+      feeStatus: student.trainingFeeStatus || "pending",
+    });
+  } catch (error) {
+    console.error("getStudentDueFees error:", error);
+    return res.status(500).json({ success: false, message: "Server error." });
+  }
+};
+
+// ─────────────────────────────────────────────
+// PUBLIC API: External Payment Capture
+// POST /api/fee/external-payment
+// Body: { identifier, amount, mode?, tnxId?, remark? }
+// ─────────────────────────────────────────────
+export const externalPaymentCapture = async (req, res) => {
+  try {
+    const {
+      identifier,
+      amount,
+      mode = "cash",
+      tnxId,
+      remark = "",
+    } = req.body || {};
+
+    if (!identifier || !amount) {
+      return res.status(400).json({
+        success: false,
+        message: "identifier (mobile/DCT ID) aur amount required hai.",
+      });
+    }
+
+    const parsedAmount = Number(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid amount." });
+    }
+
+    // Find student
+    const student = await Registration.findOne({
+      $or: [
+        { mobile: String(identifier).trim() },
+        { userid: String(identifier).trim().toUpperCase() },
+      ],
+      status: { $ne: "rejected" },
+    });
+
+    if (!student) {
+      return res.status(200).json({ success: false, message: "Student not found." });
+    }
+
+    const dueAmount = student.dueAmount || 0;
+    if (parsedAmount > dueAmount) {
+      return res.status(400).json({
+        success: false,
+        message: `Amount (${parsedAmount}) due se zyada hai. Due: ${dueAmount}`,
+      });
+    }
+
+    // Determine payment status
+    const isCashOrPos = ["cash", "pos"].includes(mode);
+    const finalTnxId = tnxId || `EXT-CASH-${Date.now()}`;
+    const status = isCashOrPos ? "accepted" : "new";
+    const tnxStatus = isCashOrPos ? "paid" : "pending";
+
+    if (!isCashOrPos && !tnxId) {
+      return res.status(400).json({
+        success: false,
+        message: "UPI/online mode ke liye tnxId required hai.",
+      });
+    }
+
+    // Create Fee record
+    const feeRecord = new Fee({
+      registrationId: student._id,
+      amount: parsedAmount,
+      paymentType: "installment",
+      mode,
+      tnxId: finalTnxId,
+      tnxStatus,
+      status,
+      remark: remark || "External API payment",
+    });
+    await feeRecord.save();
+
+    // Sync fees if accepted
+    if (status === "accepted") {
+      await syncRegistrationFees(student._id);
+    }
+
+    // Fetch updated student
+    const updated = await Registration.findById(student._id).select(
+      "dueAmount paidAmount userid studentName"
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: status === "accepted"
+        ? "Payment record ho gayi aur ERP me show ho rahi hai."
+        : "Payment submitted. Admin verification pending.",
+      receiptNo: feeRecord.receiptNo || null,
+      dctId: updated.userid,
+      name: updated.studentName,
+      amountPaid: parsedAmount,
+      newDueAmount: updated.dueAmount || 0,
+      paymentStatus: status,
+    });
+  } catch (error) {
+    console.error("externalPaymentCapture error:", error);
+    return res.status(500).json({ success: false, message: "Server error.", error: error.message });
+  }
+};

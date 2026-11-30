@@ -16,6 +16,8 @@ import {
   getPaymentsByEnrollSuffix,
   getPaymentAnalysisReport,
   getCashReportAnalysis,
+  getStudentDueFees,
+  externalPaymentCapture,
 } from "../controllers/feeController.js";
 import { auth, authorize } from '../middleware/auth.js';
 import upload from "../middleware/upload.js";
@@ -29,6 +31,11 @@ router.get("/cash-analysis", auth, authorize(["Super Admin", "Admin"]), getCashR
 
 // 🔓 PUBLIC route - no auth needed
 router.get("/public/enroll/:digits", getPaymentsByEnrollSuffix);
+
+// 🔓 PUBLIC: Fee Inquiry & External Payment
+router.get("/student-due/:identifier", getStudentDueFees);
+router.get("/student-due", getStudentDueFees);
+router.post("/external-payment", externalPaymentCapture);
 
 router.post("/", upload.single("image"), auth, recordPayment);
 router.get("/verify-payment-link", verifyFeePaymentLink);
