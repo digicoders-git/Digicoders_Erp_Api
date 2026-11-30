@@ -2914,39 +2914,17 @@ export const verifyStudentRegistration = async (req, res) => {
     if (!student) {
       return res.status(200).json({
         success: true,
+        status: "not registered",
         isRegistered: false,
-        message: "Student is mobile number ya DCT ID se DigiCoders ERP me registered nahi hai.",
-        student: null,
       });
     }
 
     return res.status(200).json({
       success: true,
+      status: "registered",
       isRegistered: true,
-      message: "Student DigiCoders ERP me successfully verified aur registered hai.",
-      student: {
-        _id: student._id,
-        studentName: student.studentName,
-        userid: student.userid,
-        mobile: student.mobile,
-        alternateMobile: student.alternateMobile || null,
-        email: student.email || null,
-        fatherName: student.fatherName || null,
-        gender: student.gender || null,
-        college: student.collegeName?.name || student.college || null,
-        collegeDistrict: student.collegeName?.district || null,
-        training: student.training?.name || null,
-        trainingDuration: student.training?.duration || null,
-        technology: student.technology?.name || null,
-        branch: student.branch?.name || null,
-        registrationStatus: student.status,
-        isCancelled: student.isCancelled || false,
-        trainingFeeStatus: student.trainingFeeStatus || "pending",
-        totalFee: student.finalFee || student.totalFee || 0,
-        paidAmount: student.paidAmount || 0,
-        dueAmount: student.dueAmount || 0,
-        registeredAt: student.createdAt,
-      },
+      studentName: student.studentName,
+      userid: student.userid,
     });
   } catch (error) {
     console.error("Error in verifyStudentRegistration:", error);
