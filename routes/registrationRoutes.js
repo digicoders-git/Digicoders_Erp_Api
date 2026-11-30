@@ -21,6 +21,7 @@ import {
   updateJoinStatus,
   toggleCancelRegistration,
   checkOldStudentStatus,
+  verifyStudentRegistration,
 } from "../controllers/registrationController.js";
 import { bulkImportRegistrations } from "../controllers/bulkImportController.js";
 import { auth } from "../middleware/auth.js";
@@ -43,6 +44,12 @@ router.get("/get/user/:username", getOneRegistrations);
 // New API - Get user data by mobile or student ID
 router.get("/user-data/:identifier", getUserData);
 router.get("/check-old-student/:mobile", checkOldStudentStatus);
+
+// 🔍 Dedicated Verification API - Check if student is registered by DCT ID or Mobile Number
+router.get("/verify-student/:identifier", verifyStudentRegistration);
+router.get("/verify-student", verifyStudentRegistration);
+router.post("/verify-student", verifyStudentRegistration);
+router.get("/check-registration/:identifier", verifyStudentRegistration);
 
 // Admin routes (admin authentication required)
 router.get("/all", auth, getAllRegistrations);

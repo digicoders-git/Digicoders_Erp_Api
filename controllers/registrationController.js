@@ -2851,3 +2851,111 @@ export const checkOldStudentStatus = async (req, res) => {
   }
 };
 
+// Check if student is registered in DigiCoders ERP by Mobile Number or Student (DCT) ID
+export const verifyStudentRegistration = async (req, res) => {
+  try {
+    // Read from params, query, or body
+    const input = (
+      req.params.identifier ||
+      req.query.query ||
+      req.query.identifier ||
+      req.body?.identifier ||
+      req.body?.mobile ||
+      req.body?.dctId ||
+      ""
+    ).toString().trim();
+
+    if (!input) {
+      return res.status(400).json({
+        success: false,
+        isRegistered: false,
+        message: "Mobile number ya DCT Student ID provide karna mandatory hai.",
+      });
+    }
+
+    // 1. Sanitize input
+    const rawClean = input.replace(/\s+/g, "");
+    
+    // Check if input has digits (for phone extraction)
+    const digitsOnly = rawClean.replace(/\D/g, "");
+    const possibleMobile10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : null;
+
+    // Normalize DCT ID (e.g. DCT/2026/0123 -> DCT-2026-0123, 2026-0123 -> DCT-2026-0123)
+    let possibleDctId = rawClean.toUpperCase().replace(/\//g, "-");
+    if (/^\d{4}-\d+$/.test(possibleDctId)) {
+      possibleDctId = `DCT-${possibleDctId}`;
+    }
+
+    // Build flexible query conditions
+    const queryConditions = [
+      { userid: { $regex: new RegExp(`^${possibleDctId}$`, "i") } },
+      { userid: { $regex: new RegExp(`^${rawClean}$`, "i") } },
+    ];
+
+    if (possibleMobile10) {
+      queryConditions.push({ mobile: possibleMobile10 });
+      queryConditions.push({ alternateMobile: possibleMobile10 });
+    }
+
+    // Also check if raw input matches mobile directly
+    queryConditions.push({ mobile: rawClean });
+
+    const student = await Registration.findOne({
+      $or: queryConditions,
+      status: { $ne: "rejected" },
+    })
+      .select("-password -otp -otpExpire")
+      .populate("training", "name duration")
+      .populate("technology", "name price")
+      .populate("collegeName", "name district")
+      .populate("branch", "name address")
+      .sort({ createdAt: -1 });
+
+    if (!student) {
+      return res.status(200).json({
+        success: true,
+        isRegistered: false,
+        message: "Student is mobile number ya DCT ID se DigiCoders ERP me registered nahi hai.",
+        student: null,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      isRegistered: true,
+      message: "Student DigiCoders ERP me successfully verified aur registered hai.",
+      student: {
+        _id: student._id,
+        studentName: student.studentName,
+        userid: student.userid,
+        mobile: student.mobile,
+        alternateMobile: student.alternateMobile || null,
+        email: student.email || null,
+        fatherName: student.fatherName || null,
+        gender: student.gender || null,
+        college: student.collegeName?.name || student.college || null,
+        collegeDistrict: student.collegeName?.district || null,
+        training: student.training?.name || null,
+        trainingDuration: student.training?.duration || null,
+        technology: student.technology?.name || null,
+        branch: student.branch?.name || null,
+        registrationStatus: student.status,
+        isCancelled: student.isCancelled || false,
+        trainingFeeStatus: student.trainingFeeStatus || "pending",
+        totalFee: student.finalFee || student.totalFee || 0,
+        paidAmount: student.paidAmount || 0,
+        dueAmount: student.dueAmount || 0,
+        registeredAt: student.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error("Error in verifyStudentRegistration:", error);
+    return res.status(500).json({
+      success: false,
+      isRegistered: false,
+      message: "Server error occurred while checking registration status.",
+      error: error.message,
+    });
+  }
+};
+
