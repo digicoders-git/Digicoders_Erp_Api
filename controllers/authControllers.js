@@ -152,7 +152,8 @@ export const login = async (req, res) => {
           phone: user.phone,
           role: user.role,
           isSuperAdmin: user.role === "Super Admin",
-          isAdmin: user.role === "Admin"
+          isAdmin: user.role === "Admin",
+          image: user.image
         }
       });
     }
@@ -264,7 +265,8 @@ export const login = async (req, res) => {
         permissions,
         isSuperAdmin: user.role === "Super Admin",
         isTeacher,
-        teacherInfo
+        teacherInfo,
+        image: user.image
       }
     });
 
@@ -433,7 +435,8 @@ export const verifyOtp = async (req, res) => {
         permissions,
         isSuperAdmin: user.role === "Super Admin",
         isTeacher,
-        teacherInfo
+        teacherInfo,
+        image: user.image
       }
     });
 
