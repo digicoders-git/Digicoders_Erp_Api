@@ -5,7 +5,11 @@ import {
   createAssignment,
   updateAssignment,
   deleteAssignment,
-  removeFileFromAssignment,studentGetAllAssignments,submitAssignment,gradeAssignment
+  removeFileFromAssignment,
+  studentGetAllAssignments,
+  submitAssignment,
+  gradeAssignment,
+  deleteSubmission,
 } from '../controllers/assignmentController.js';
 import { auth } from '../middleware/auth.js';
 import upload from '../middleware/upload.js';
@@ -52,5 +56,8 @@ router.delete(
 
 // Grade assignment
 router.post('/:id/grade', gradeAssignment);
+
+// Delete a student submission (Admin / Employee)
+router.delete('/submission/:submissionId', deleteSubmission);
 
 export default router;

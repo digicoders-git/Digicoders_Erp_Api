@@ -1,9 +1,25 @@
+import fs from "fs";
+import path from "path";
 import Assignment from "../models/assignment.js";
 import Submission from "../models/submission.js";
 import Batch from "../models/batchs.js";
 import Teacher from "../models/teachers.js";
 import Registration from "../models/regsitration.js";
 import { getBatchByStudentId } from "./batchController.js";
+
+// Safely delete a locally uploaded file from /uploads
+const deleteFile = async (publicId) => {
+  if (!publicId) return;
+  try {
+    const cleanName = path.basename(publicId);
+    const filePath = path.join(process.cwd(), "uploads", cleanName);
+    if (fs.existsSync(filePath)) {
+      await fs.promises.unlink(filePath);
+    }
+  } catch (err) {
+    console.error("Failed to delete local file:", publicId, err.message);
+  }
+};
 
 // Get all assignments
 export const getAllAssignments = async (req, res) => {
@@ -226,7 +242,19 @@ export const updateAssignment = async (req, res) => {
 
     // Handle batches update
     if (batches) {
-      const batchIds = Array.isArray(batches) ? batches : JSON.parse(batches);
+      let batchIds;
+      if (Array.isArray(batches)) {
+        batchIds = batches;
+      } else if (typeof batches === "string") {
+        const trimmed = batches.trim();
+        batchIds = trimmed.startsWith("[") ? JSON.parse(trimmed) : [trimmed];
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid batches format",
+        });
+      }
+
       const existingBatches = await Batch.find({ _id: { $in: batchIds } });
 
       if (existingBatches.length !== batchIds.length) {
@@ -468,16 +496,42 @@ export const submitAssignment = async (req, res) => {
       });
     }
 
-    // Check if already submitted
+    // Check if already submitted -> allow re-upload if not yet graded
     const existingSubmission = await Submission.findOne({
       assignment: assignmentId,
       student: student._id,
     });
 
     if (existingSubmission) {
-      return res.status(400).json({
-        success: false,
-        message: "You have already submitted this assignment",
+      if (existingSubmission.graded) {
+        return res.status(400).json({
+          success: false,
+          message: "Assignment already graded, cannot re-submit",
+        });
+      }
+
+      if (req.file) {
+        if (existingSubmission.submittedFile?.publicId) {
+          await deleteFile(existingSubmission.submittedFile.publicId);
+        }
+        existingSubmission.submittedFile = {
+          name: req.file.originalname,
+          url: `/uploads/${req.file.filename}`,
+          publicId: req.file.filename,
+          type: req.file.mimetype,
+        };
+      }
+      if (description !== undefined) existingSubmission.description = description;
+      if (submissionUrl !== undefined) existingSubmission.submissionUrl = submissionUrl.trim();
+      existingSubmission.batch = targetBatchId;
+      existingSubmission.submittedAt = new Date();
+
+      await existingSubmission.save();
+
+      return res.status(200).json({
+        success: true,
+        message: "Assignment re-submitted successfully",
+        submission: existingSubmission,
       });
     }
 
@@ -624,6 +678,50 @@ export const gradeAssignment = async (req, res) => {
   } catch (error) {
     console.error("Grade assignment error:", error);
     res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// Delete a student's submission (Admin / Employee)
+export const deleteSubmission = async (req, res) => {
+  try {
+    if (!req.user) {
+      return res.status(403).json({
+        success: false,
+        message: "Only Admin or Employee can delete student submissions",
+      });
+    }
+
+    const { submissionId } = req.params;
+    const submission = await Submission.findById(submissionId);
+
+    if (!submission) {
+      return res.status(404).json({
+        success: false,
+        message: "Submission not found",
+      });
+    }
+
+    if (submission.submittedFile?.publicId) {
+      await deleteFile(submission.submittedFile.publicId);
+    }
+
+    await Assignment.updateMany(
+      { submissions: submission._id },
+      { $pull: { submissions: submission._id } }
+    );
+
+    await Submission.findByIdAndDelete(submissionId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Student submission deleted successfully",
+    });
+  } catch (error) {
+    console.error("Delete submission error:", error);
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
