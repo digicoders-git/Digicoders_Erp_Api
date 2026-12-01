@@ -18,6 +18,8 @@ import {
   getCashReportAnalysis,
   getStudentDueFees,
   externalPaymentCapture,
+  createPublicRazorpayOrder,
+  verifyPublicRazorpayPayment,
 } from "../controllers/feeController.js";
 import { auth, authorize } from '../middleware/auth.js';
 import upload from "../middleware/upload.js";
@@ -36,6 +38,8 @@ router.get("/public/enroll/:digits", getPaymentsByEnrollSuffix);
 router.get("/student-due/:identifier", getStudentDueFees);
 router.get("/student-due", getStudentDueFees);
 router.post("/external-payment", externalPaymentCapture);
+router.post("/create-razorpay-order", createPublicRazorpayOrder);
+router.post("/verify-razorpay-payment", verifyPublicRazorpayPayment);
 
 router.post("/", upload.single("image"), auth, recordPayment);
 router.get("/verify-payment-link", verifyFeePaymentLink);

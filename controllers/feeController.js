@@ -9,6 +9,7 @@ import Technology from "../models/technology.js";
 import Tranning from "../models/tranning.js";
 import { syncRegistrationFees } from "../helpers/syncFee.js";
 import mongoose from "mongoose";
+import crypto from "crypto";
 import { sendSmsInstallmentReceived, sendSmsOtp, sendSmsFeeReminder } from "../utils/sendSMS.js";
 import { sendEmail, sendInstallmentReceivedEmail, sendPaymentSuccessEmail, sendFeeReminderEmail } from "../utils/sendEmail.js";
 import razorpay from "../utils/razorpay.js"
@@ -2028,5 +2029,224 @@ export const externalPaymentCapture = async (req, res) => {
   } catch (error) {
     console.error("externalPaymentCapture error:", error);
     return res.status(500).json({ success: false, message: "Server error.", error: error.message });
+  }
+};
+
+// ─────────────────────────────────────────────
+// PUBLIC API: Create Razorpay Order (No JWT Auth)
+// POST /api/fee/create-razorpay-order
+// Body: { identifier, amount }
+// ─────────────────────────────────────────────
+export const createPublicRazorpayOrder = async (req, res) => {
+  try {
+    const { identifier, amount } = req.body || {};
+
+    if (!identifier || !amount) {
+      return res.status(400).json({
+        success: false,
+        message: "identifier (mobile/DCT ID) aur amount required hai.",
+      });
+    }
+
+    const parsedAmount = Number(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid amount.",
+      });
+    }
+
+    if (!razorpay) {
+      return res.status(500).json({
+        success: false,
+        message: "Razorpay gateway configured nahi hai.",
+      });
+    }
+
+    const cleanId = String(identifier).trim();
+    const student = await Registration.findOne({
+      $or: [{ mobile: cleanId }, { userid: cleanId.toUpperCase() }],
+      status: { $ne: "rejected" },
+      isCancelled: { $ne: true },
+    }).select("userid studentName dueAmount");
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    const dueAmount = student.dueAmount || 0;
+    if (parsedAmount > dueAmount) {
+      return res.status(400).json({
+        success: false,
+        message: `Amount (${parsedAmount}) due se zyada hai. Due: ${dueAmount}`,
+      });
+    }
+
+    const order = await razorpay.orders.create({
+      amount: Math.round(parsedAmount * 100),
+      currency: "INR",
+      receipt: `EXT-${Date.now()}`,
+      notes: {
+        registrationId: student._id.toString(),
+        userid: student.userid,
+        source: "external_website",
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      orderId: order.id,
+      razorpayKey: process.env.RAZORPAY_KEY_ID,
+      amount: parsedAmount,
+      currency: order.currency || "INR",
+      name: student.studentName,
+      dctId: student.userid,
+    });
+  } catch (error) {
+    console.error("createPublicRazorpayOrder error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Razorpay order create karne me error aayi.",
+      error: error.message,
+    });
+  }
+};
+
+// ─────────────────────────────────────────────
+// PUBLIC API: Verify Razorpay Payment & Record in ERP (No JWT Auth)
+// POST /api/fee/verify-razorpay-payment
+// Body: { identifier, amount, razorpay_order_id, razorpay_payment_id, razorpay_signature }
+// ─────────────────────────────────────────────
+export const verifyPublicRazorpayPayment = async (req, res) => {
+  try {
+    const {
+      identifier,
+      amount,
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      remark,
+    } = req.body || {};
+
+    if (
+      !identifier ||
+      !amount ||
+      !razorpay_order_id ||
+      !razorpay_payment_id ||
+      !razorpay_signature
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "identifier, amount, razorpay_order_id, razorpay_payment_id aur razorpay_signature required hain.",
+      });
+    }
+
+    const parsedAmount = Number(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid amount.",
+      });
+    }
+
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(500).json({
+        success: false,
+        message: "Razorpay secret configured nahi hai.",
+      });
+    }
+
+    // Verify Razorpay signature
+    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+    const expectedSignature = crypto
+      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(body)
+      .digest("hex");
+
+    if (expectedSignature !== razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Razorpay signature.",
+      });
+    }
+
+    const cleanId = String(identifier).trim();
+    const student = await Registration.findOne({
+      $or: [{ mobile: cleanId }, { userid: cleanId.toUpperCase() }],
+      status: { $ne: "rejected" },
+      isCancelled: { $ne: true },
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    // Idempotency: prevent duplicate entry if already recorded
+    const existingFee = await Fee.findOne({ tnxId: razorpay_payment_id });
+    if (existingFee) {
+      return res.status(200).json({
+        success: true,
+        message: "Payment already verified and recorded in ERP.",
+        receiptNo: existingFee.receiptNo || null,
+        dctId: student.userid,
+        name: student.studentName,
+        amountPaid: existingFee.amount,
+        newDueAmount: student.dueAmount || 0,
+        paymentStatus: existingFee.status,
+      });
+    }
+
+    const newPaid = (student.paidAmount || 0) + parsedAmount;
+    const newDue = Math.max((student.dueAmount || 0) - parsedAmount, 0);
+
+    const feeRecord = new Fee({
+      registrationId: student._id,
+      totalFee: student.totalFee || student.finalFee || parsedAmount,
+      discount: student.discount || 0,
+      finalFee: student.finalFee || student.totalFee || parsedAmount,
+      paidAmount: newPaid,
+      dueAmount: newDue,
+      amount: parsedAmount,
+      paymentType: newDue === 0 ? "full" : "installment",
+      mode: "online",
+      tnxId: razorpay_payment_id,
+      tnxStatus: newDue === 0 ? "full paid" : "paid",
+      status: "accepted",
+      paymentStatus: "success",
+      isFullPaid: newDue === 0,
+      remark: remark || `Online Razorpay Payment (Order: ${razorpay_order_id})`,
+    });
+
+    await feeRecord.save();
+    await syncRegistrationFees(student._id);
+
+    const updated = await Registration.findById(student._id).select(
+      "dueAmount paidAmount userid studentName"
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment verified and recorded successfully in ERP.",
+      receiptNo: feeRecord.receiptNo || null,
+      dctId: updated.userid,
+      name: updated.studentName,
+      amountPaid: parsedAmount,
+      newDueAmount: updated.dueAmount || 0,
+      paymentStatus: "accepted",
+    });
+  } catch (error) {
+    console.error("verifyPublicRazorpayPayment error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Payment verify karne me error aayi.",
+      error: error.message,
+    });
   }
 };
