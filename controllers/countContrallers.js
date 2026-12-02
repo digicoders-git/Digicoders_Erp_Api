@@ -11,6 +11,7 @@ import Attendance from "../models/attendance.js";
 import Assignment from "../models/assignment.js";
 import Submission from "../models/submission.js";
 import Application from "../models/jobApplication.js";
+import Job from "../models/Job.js";
 import Certification from "../models/certification.js";
 import mongoose from "mongoose";
 
@@ -212,7 +213,8 @@ export const getAll = async (req, res) => {
     const printedCertification = isTeacher ? 0 : await Certification.countDocuments({ status: "Printed", ...branchFilter, ...sessionFilter });
     const issuedCertification = isTeacher ? 0 : await Certification.countDocuments({ status: "Issued", ...branchFilter, ...sessionFilter });
 
-    // Job Applications
+    // Jobs & Job Applications
+    const activeJobsCount = isTeacher ? 0 : await Job.countDocuments({ status: "active" });
     const jobApplicationsCount = isTeacher ? 0 : await Application.countDocuments({ ...branchFilter });
 
     // Final response object
@@ -247,8 +249,9 @@ export const getAll = async (req, res) => {
       technologyCount,
       tranningCount,
       jobs: {
+        activeJobs: activeJobsCount,
         jobApplications: jobApplicationsCount,
-        all: jobApplicationsCount,
+        all: activeJobsCount + jobApplicationsCount,
       },
       certifications: {
         pendingCertification,
