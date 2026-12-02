@@ -12,6 +12,7 @@ import Assignment from "../models/assignment.js";
 import Submission from "../models/submission.js";
 import Application from "../models/jobApplication.js";
 import Job from "../models/Job.js";
+import Company from "../models/company.js";
 import Certification from "../models/certification.js";
 import mongoose from "mongoose";
 
@@ -213,9 +214,17 @@ export const getAll = async (req, res) => {
     const printedCertification = isTeacher ? 0 : await Certification.countDocuments({ status: "Printed", ...branchFilter, ...sessionFilter });
     const issuedCertification = isTeacher ? 0 : await Certification.countDocuments({ status: "Issued", ...branchFilter, ...sessionFilter });
 
-    // Jobs & Job Applications
+    // Jobs, Companies, Assign Jobs, Applications, Placed Students
+    const companiesCount = isTeacher ? 0 : await Company.countDocuments();
     const activeJobsCount = isTeacher ? 0 : await Job.countDocuments({ status: "active" });
+    const assignedJobsCount = isTeacher ? 0 : await Job.countDocuments({ status: "active", "assignedStudents.0": { $exists: true } });
     const jobApplicationsCount = isTeacher ? 0 : await Application.countDocuments({ ...branchFilter });
+    const placedStudentsCount = isTeacher ? 0 : await Registration.countDocuments({
+      placementStatus: true,
+      isCancelled: { $ne: true },
+      ...branchFilter,
+      ...sessionFilter,
+    });
 
     // Final response object
     const counts = {
@@ -249,8 +258,11 @@ export const getAll = async (req, res) => {
       technologyCount,
       tranningCount,
       jobs: {
-        activeJobs: activeJobsCount,
+        companies: companiesCount,
+        jobPostings: activeJobsCount,
+        assignJobs: assignedJobsCount,
         jobApplications: jobApplicationsCount,
+        placedStudents: placedStudentsCount,
         all: activeJobsCount + jobApplicationsCount,
       },
       certifications: {
