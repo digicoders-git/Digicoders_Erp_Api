@@ -1,6 +1,103 @@
 import Job from "../models/Job.js";
 import Registration from "../models/regsitration.js";
 import asyncHandler from "express-async-handler";
+import admin from "../config/firebase.js";
+import FcmToken from "../models/FcmToken.js";
+import Notification from "../models/Notification.js";
+
+// Helper: Send FCM push notification + save Notification record for job alerts
+const notifyStudentsAboutJob = async ({ job, studentIds = null, sentBy }) => {
+  try {
+    if (!job || job.status !== "active") return;
+
+    const companyName = job.company?.name || "";
+    const title = `New Job Opening: ${job.title}`;
+    const body = `${companyName ? companyName + " • " : ""}${job.location || "Check details"}${job.salary ? ` (${job.salary})` : ""}`;
+
+    let notification = null;
+    if (sentBy) {
+      notification = new Notification({
+        title,
+        body,
+        targetType: "students",
+        sentBy,
+        status: "sending",
+      });
+      await notification.save();
+    }
+
+    const tokenQuery = { isActive: true, userType: "student" };
+    if (Array.isArray(studentIds) && studentIds.length > 0) {
+      tokenQuery.userId = { $in: studentIds };
+    }
+
+    const fcmTokens = await FcmToken.find(tokenQuery).select("token");
+    const tokens = [...new Set(fcmTokens.map((t) => t.token).filter(Boolean))];
+
+    if (tokens.length === 0) {
+      if (notification) {
+        notification.status = "completed";
+        notification.sentCount = 0;
+        await notification.save();
+      }
+      return;
+    }
+
+    const studentPortalUrl = "https://student.thedigicoders.com/interviews";
+    const batchSize = 500;
+    let totalSent = 0;
+    let totalFailed = 0;
+    const invalidTokens = [];
+
+    for (let i = 0; i < tokens.length; i += batchSize) {
+      const batch = tokens.slice(i, i + batchSize);
+      const message = {
+        notification: { title, body },
+        webpush: {
+          fcm_options: { link: studentPortalUrl },
+          notification: {
+            icon: "/img/digicoders.jpeg",
+            badge: "/img/digicoders.jpeg",
+            click_action: studentPortalUrl,
+          },
+        },
+        tokens: batch,
+      };
+
+      const response = await admin.messaging().sendEachForMulticast(message);
+      totalSent += response.successCount;
+      totalFailed += response.failureCount;
+
+      response.responses.forEach((resp, idx) => {
+        if (!resp.success) {
+          const code = resp.error?.code;
+          if (
+            code === "messaging/invalid-registration-token" ||
+            code === "messaging/registration-token-not-registered"
+          ) {
+            invalidTokens.push(batch[idx]);
+          }
+        }
+      });
+    }
+
+    if (invalidTokens.length > 0) {
+      await FcmToken.updateMany(
+        { token: { $in: invalidTokens } },
+        { isActive: false }
+      );
+    }
+
+    if (notification) {
+      notification.status = "completed";
+      notification.sentCount = totalSent;
+      notification.failedCount = totalFailed;
+      await notification.save();
+    }
+  } catch (err) {
+    console.error("Job notification error (non-fatal):", err.message);
+  }
+};
 
 // @desc    Get all jobs
 // @route   GET /api/jobs
@@ -100,9 +197,22 @@ const getJobs = asyncHandler(async (req, res) => {
     ];
   }
 
-  // If student is accessing, show only jobs assigned to them
+  // If student is accessing, show jobs assigned to them OR open to all students (empty assignedStudents)
   if (req.student) {
-    filter.assignedStudents = req.student.id;
+    const studentId = req.student._id || req.student.id;
+    const studentVisibility = {
+      $or: [
+        { assignedStudents: studentId },
+        { assignedStudents: { $size: 0 } },
+        { assignedStudents: { $exists: false } },
+      ],
+    };
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, studentVisibility];
+      delete filter.$or;
+    } else {
+      filter.$or = studentVisibility.$or;
+    }
   }
 
   // Sorting
@@ -158,18 +268,32 @@ const getJobsForStu = asyncHandler(async (req, res) => {
   const status = req.query.status || "active";
   const company = req.query.company || "";
 
-  // Build filter object
-  const filters = { assignedStudents: req.student.id };
+  // Build filter object: assigned to this student OR open to all (empty assignedStudents)
+  const studentId = req.student._id || req.student.id;
+  const studentVisibility = {
+    $or: [
+      { assignedStudents: studentId },
+      { assignedStudents: { $size: 0 } },
+      { assignedStudents: { $exists: false } },
+    ],
+  };
+  const filters = { ...studentVisibility };
   if (status) filters.status = status;
   if (jobType) filters.jobType = jobType;
   if (company) filters.company = company;
 
   if (search) {
-    filters.$or = [
-      { title: { $regex: search, $options: "i" } },
-      { description: { $regex: search, $options: "i" } },
-      { skills: { $in: [new RegExp(search, "i")] } },
+    filters.$and = [
+      studentVisibility,
+      {
+        $or: [
+          { title: { $regex: search, $options: "i" } },
+          { description: { $regex: search, $options: "i" } },
+          { skills: { $in: [new RegExp(search, "i")] } },
+        ],
+      },
     ];
+    delete filters.$or;
   }
 
   const jobs = await Job.getJobs(filters, page, limit);
@@ -250,6 +374,13 @@ const createJob = asyncHandler(async (req, res) => {
     .populate("company", "name email industry")
     .populate("assignedStudents", "studentName email mobile technology")
     .populate("createdBy", "name email");
+
+  // Send push notification in background (assigned students if specified, else all students)
+  notifyStudentsAboutJob({
+    job: populatedJob,
+    studentIds: assignedStudents && assignedStudents.length > 0 ? assignedStudents : null,
+    sentBy: req.user?._id,
+  });
 
   res.status(201).json({
     success: true,
@@ -348,12 +479,9 @@ const assignStudentsToJob = asyncHandler(async (req, res) => {
   }
 
   // Add students to job (avoid duplicates)
-  const uniqueStudentIds = [
-    ...new Set([
-      ...job.assignedStudents.map((id) => id.toString()),
-      ...studentIds,
-    ]),
-  ];
+  const existingIds = new Set(job.assignedStudents.map((id) => id.toString()));
+  const newlyAddedIds = studentIds.filter((id) => !existingIds.has(id.toString()));
+  const uniqueStudentIds = [...new Set([...existingIds, ...studentIds.map(String)])];
   job.assignedStudents = uniqueStudentIds;
   await job.save();
 
@@ -362,6 +490,15 @@ const assignStudentsToJob = asyncHandler(async (req, res) => {
     .populate("company", "name email industry")
     .populate("assignedStudents", "studentName email mobile technology")
     .populate("createdBy", "name email");
+
+  // Notify only newly assigned students
+  if (newlyAddedIds.length > 0) {
+    notifyStudentsAboutJob({
+      job: populatedJob,
+      studentIds: newlyAddedIds,
+      sentBy: req.user?._id,
+    });
+  }
 
   res.status(200).json({
     success: true,
