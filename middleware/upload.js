@@ -24,6 +24,7 @@ const pdfTypes = /pdf/;
 const xlsxTypes = /xlsx|xls/;
 const videoTypes = /mp4|avi|mov|wmv|flv|webm|mkv/;
 const audioTypes = /mp3|wav|ogg|mpeg/;
+const zipTypes = /zip|rar|7z/;
 
 // Fields where different file types are allowed
 const pdfAllowedFields = ["assignmentFiles", "cv", "aadharCard", "submittedFile", "feeReceipt", "aadharFront", "aadharBack"];
@@ -31,9 +32,10 @@ const imageAllowedFields = ["profilePhoto", "image", "assignmentFiles", "submitt
 const xlsxAllowedFields = ["importFile"];
 const videoAllowedFields = ["video"];
 const audioAllowedFields = ["sound"];
+const zipAllowedFields = ["assignmentFiles", "submittedFile"];
 
 const fileFilter = (req, file, cb) => {
-  const ext = path.extname(file.originalname).toLowerCase();
+  const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
   const mime = file.mimetype;
 
   const isImage = imageTypes.test(ext) && imageTypes.test(mime);
@@ -44,6 +46,21 @@ const fileFilter = (req, file, cb) => {
   );
   const isVideo = videoTypes.test(ext) && mime.startsWith("video/");
   const isAudio = audioTypes.test(ext) && (mime.startsWith("audio/") || mime === "application/ogg" || mime === "video/ogg");
+  const isZip = zipTypes.test(ext) && (
+    mime === "application/zip" ||
+    mime === "application/x-zip-compressed" ||
+    mime === "application/x-rar-compressed" ||
+    mime === "application/x-7z-compressed" ||
+    mime === "application/octet-stream"
+  );
+
+  if (isZip) {
+    if (zipAllowedFields.includes(file.fieldname)) {
+      return cb(null, true);
+    } else {
+      return cb(new Error(`ZIP/RAR file is not allowed for ${file.fieldname}`), false);
+    }
+  }
 
   if (isXlsx) {
     if (xlsxAllowedFields.includes(file.fieldname)) {
@@ -91,7 +108,7 @@ const fileFilter = (req, file, cb) => {
 
   return cb(
     new Error(
-      "Invalid file type. Only images, videos, audio, and PDFs (for specific fields) are allowed."
+      "Invalid file type. Allowed: images, PDF, ZIP/RAR (for assignments), videos, audio, Excel (for import)."
     ),
     false
   );

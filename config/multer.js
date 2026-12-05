@@ -20,8 +20,8 @@ const storage = new CloudinaryStorage({
       .toString(36)
       .substring(2, 15)}`;
 
-    // For non-image files (pdf, doc, txt, zip)
-    if (["pdf", "doc", "docx", "txt", "zip"].includes(ext)) {
+    // For non-image files (pdf, doc, zip, rar, 7z)
+    if (["pdf", "doc", "docx", "txt", "zip", "rar", "7z"].includes(ext)) {
       resourceType = "raw";
       allowedFormats = [ext];
       transformation = undefined;
@@ -43,9 +43,14 @@ const storage = new CloudinaryStorage({
 
 // File filter
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = /jpeg|jpg|png|pdf|doc|docx|txt|zip/;
+  const allowedTypes = /jpeg|jpg|png|pdf|doc|docx|txt|zip|rar|7z/;
   const extname = allowedTypes.test(file.originalname.toLowerCase());
-  const mimetype = allowedTypes.test(file.mimetype);
+  const mimetype = allowedTypes.test(file.mimetype) ||
+    file.mimetype === 'application/zip' ||
+    file.mimetype === 'application/x-zip-compressed' ||
+    file.mimetype === 'application/x-rar-compressed' ||
+    file.mimetype === 'application/x-7z-compressed' ||
+    file.mimetype === 'application/octet-stream';
 
   if (mimetype && extname) {
     cb(null, true);
