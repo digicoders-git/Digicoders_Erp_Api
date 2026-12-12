@@ -39,7 +39,12 @@ const fileFilter = (req, file, cb) => {
   const mime = file.mimetype;
 
   const isImage = imageTypes.test(ext) && imageTypes.test(mime);
-  const isPdf = pdfTypes.test(ext) && mime === "application/pdf";
+  const isPdf =
+    pdfTypes.test(ext) &&
+    (mime === "application/pdf" ||
+      mime === "application/x-pdf" ||
+      mime === "application/octet-stream" ||
+      !mime);
   const isXlsx = xlsxTypes.test(ext) && (
     mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
     mime === "application/vnd.ms-excel"
