@@ -800,8 +800,12 @@ export const getAllRegistrations = async (req, res) => {
     //     if (branch && branch !== "All")
     //       filter.branch = new mongoose.Types.ObjectId(branch);
     // 🔐 Role based branch restriction (FINAL)
-    if (logdInUser.role !== "Super Admin") {
-      // Admin & Employee → only their own branch
+    const isGlobalStudentSearch =
+      req.query.globalSearch === "true" &&
+      (logdInUser.role === "Super Admin" || logdInUser.role === "Admin");
+
+    if (logdInUser.role !== "Super Admin" && !isGlobalStudentSearch) {
+      // Admin & Employee → only their own branch (except Admin during global Student Search)
       if (logdInUser.email === "ankul@gmail.com") {
         filter.branch = {
           $in: [
