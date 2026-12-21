@@ -145,10 +145,20 @@ export const getAllEducations = async (req, res) => {
     }
     if (sessionYear && sessionYear !== "All" && sessionYear !== "" && !isNaN(parseInt(sessionYear, 10))) {
       const yearInt = parseInt(sessionYear, 10);
-      regMatchConditions.push(
-        { $gte: ["$createdAt", new Date(`${yearInt}-01-01T00:00:00.000Z`)] },
-        { $lte: ["$createdAt", new Date(`${yearInt}-12-31T23:59:59.999Z`)] }
-      );
+      const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
+      const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+      regMatchConditions.push({
+        $or: [
+          { $eq: ["$sessionYear", String(yearInt)] },
+          {
+            $and: [
+              { $in: [{ $ifNull: ["$sessionYear", ""] }, [""]] },
+              { $gte: ["$createdAt", start] },
+              { $lte: ["$createdAt", end] },
+            ],
+          },
+        ],
+      });
     }
 
     // Use aggregation to include registration count with eduYear filter

@@ -174,10 +174,14 @@ export const getAllBranches = async (req, res) => {
         // Add sessionYear filter if provided
         if (sessionYear && sessionYear !== "All" && sessionYear !== "" && !isNaN(parseInt(sessionYear, 10))) {
           const yearInt = parseInt(sessionYear, 10);
-          registrationQuery.createdAt = {
-            $gte: new Date(`${yearInt}-01-01T00:00:00.000Z`),
-            $lte: new Date(`${yearInt}-12-31T23:59:59.999Z`)
-          };
+          const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
+          const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+          registrationQuery.$or = [
+            { sessionYear: String(yearInt) },
+            { sessionYear: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: null, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: "", createdAt: { $gte: start, $lte: end } },
+          ];
         }
         
         const registrationCount = await Registration.countDocuments(registrationQuery);
