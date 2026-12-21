@@ -47,6 +47,7 @@ export const addRegistration = async (req, res) => {
       tag,
       isNocAllowed,
       isTalentHunt,
+      sessionYear,
       referralCode,
       // Offer fields
       offerGiven,
@@ -232,6 +233,7 @@ export const addRegistration = async (req, res) => {
       tag: tag || null,
       isNocAllowed: isNocAllowed === "true" || isNocAllowed === true || false,
       isTalentHunt: isTalentHunt === "true" || isTalentHunt === true || false,
+      sessionYear: sessionYear ? String(sessionYear) : String(new Date().getFullYear()),
       paymentLink: paymentLink?.short_url || null,
       referralCode: referralCode?.trim().toUpperCase() || null,
       referredBy: referredBy,
@@ -769,15 +771,21 @@ export const getAllRegistrations = async (req, res) => {
       }
     }
 
-    // Session Year filter (e.g. 2026, 2027)
+    // Session Year filter (e.g. 2026, 2027..2030)
     if (sessionYear && sessionYear !== "All" && sessionYear !== "") {
       const yearInt = parseInt(sessionYear, 10);
       if (!isNaN(yearInt)) {
         const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
         const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
-        filter.createdAt = filter.createdAt || {};
-        if (!filter.createdAt.$gte) filter.createdAt.$gte = start;
-        if (!filter.createdAt.$lte) filter.createdAt.$lte = end;
+        filter.$and = filter.$and || [];
+        filter.$and.push({
+          $or: [
+            { sessionYear: String(yearInt) },
+            { sessionYear: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: null, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: "", createdAt: { $gte: start, $lte: end } },
+          ],
+        });
       }
     }
 
@@ -990,6 +998,7 @@ export const updateRegistration = async (req, res) => {
       password,
       isNocAllowed,
       isTalentHunt,
+      sessionYear,
       totalFee,
       finalFee,
       amount,
@@ -1110,6 +1119,7 @@ export const updateRegistration = async (req, res) => {
       student.isNocAllowed = isNocAllowed === "true" || isNocAllowed === true;
     if (typeof isTalentHunt !== "undefined")
       student.isTalentHunt = isTalentHunt === "true" || isTalentHunt === true;
+    if (sessionYear) student.sessionYear = String(sessionYear);
 
     if (branch) student.branch = branch;
     if (collegeName) student.collegeName = collegeName;
@@ -2298,6 +2308,7 @@ export const RegistrationByWebDirect = async (req, res) => {
       paymentMethod,
       referralCode,
       isTalentHunt,
+      sessionYear,
     } = req.body;
 
     // Check referral code
@@ -2370,6 +2381,7 @@ export const RegistrationByWebDirect = async (req, res) => {
       referralCode: cleanReferralCode,
       referredBy: referredBy,
       isTalentHunt: isTalentHunt === "true" || isTalentHunt === true || false,
+      sessionYear: sessionYear ? String(sessionYear) : String(new Date().getFullYear()),
     });
 
     const savedRegistration = await newRegistration.save();

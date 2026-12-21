@@ -45,6 +45,10 @@ const registrationSchema = new mongoose.Schema(
     eduYear: {
       type: String,
     },
+    sessionYear: {
+      type: String,
+      default: () => String(new Date().getFullYear()),
+    },
     fatherName: {
       type: String,
       required: true,
