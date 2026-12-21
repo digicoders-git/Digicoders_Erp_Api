@@ -155,6 +155,10 @@ const registrationSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isTalentHunt: {
+      type: Boolean,
+      default: false,
+    },
 
     hrName: {
       type: mongoose.Schema.Types.ObjectId,

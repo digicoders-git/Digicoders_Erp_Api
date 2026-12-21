@@ -46,6 +46,7 @@ export const addRegistration = async (req, res) => {
       registeredBy,
       tag,
       isNocAllowed,
+      isTalentHunt,
       referralCode,
       // Offer fields
       offerGiven,
@@ -230,6 +231,7 @@ export const addRegistration = async (req, res) => {
       registeredBy: registeredBy || null,
       tag: tag || null,
       isNocAllowed: isNocAllowed === "true" || isNocAllowed === true || false,
+      isTalentHunt: isTalentHunt === "true" || isTalentHunt === true || false,
       paymentLink: paymentLink?.short_url || null,
       referralCode: referralCode?.trim().toUpperCase() || null,
       referredBy: referredBy,
@@ -987,6 +989,7 @@ export const updateRegistration = async (req, res) => {
       tag,
       password,
       isNocAllowed,
+      isTalentHunt,
       totalFee,
       finalFee,
       amount,
@@ -1105,6 +1108,8 @@ export const updateRegistration = async (req, res) => {
       student.photoSummited = photoSummited;
     if (typeof isNocAllowed !== "undefined")
       student.isNocAllowed = isNocAllowed === "true" || isNocAllowed === true;
+    if (typeof isTalentHunt !== "undefined")
+      student.isTalentHunt = isTalentHunt === "true" || isTalentHunt === true;
 
     if (branch) student.branch = branch;
     if (collegeName) student.collegeName = collegeName;
@@ -2292,6 +2297,7 @@ export const RegistrationByWebDirect = async (req, res) => {
       tnxId,
       paymentMethod,
       referralCode,
+      isTalentHunt,
     } = req.body;
 
     // Check referral code
@@ -2363,6 +2369,7 @@ export const RegistrationByWebDirect = async (req, res) => {
       hrName,
       referralCode: cleanReferralCode,
       referredBy: referredBy,
+      isTalentHunt: isTalentHunt === "true" || isTalentHunt === true || false,
     });
 
     const savedRegistration = await newRegistration.save();
