@@ -156,11 +156,29 @@ export const getAll = async (req, res) => {
         }
 
         if (sessionYearParam && sessionYearParam !== "All" && sessionYearParam !== "") {
-          const yearInt = parseInt(sessionYearParam);
-          matchStage["registration.createdAt"] = {
-            $gte: new Date(`${yearInt}-01-01T00:00:00.000Z`),
-            $lte: new Date(`${yearInt}-12-31T23:59:59.999Z`)
-          };
+          const yearInt = parseInt(sessionYearParam, 10);
+          if (!isNaN(yearInt)) {
+            const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
+            const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+            matchStage.$and = matchStage.$and || [];
+            matchStage.$and.push({
+              $or: [
+                { "registration.sessionYear": String(yearInt) },
+                {
+                  "registration.sessionYear": { $exists: false },
+                  "registration.createdAt": { $gte: start, $lte: end },
+                },
+                {
+                  "registration.sessionYear": null,
+                  "registration.createdAt": { $gte: start, $lte: end },
+                },
+                {
+                  "registration.sessionYear": "",
+                  "registration.createdAt": { $gte: start, $lte: end },
+                },
+              ],
+            });
+          }
         }
       }
 

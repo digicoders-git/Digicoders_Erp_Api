@@ -334,7 +334,7 @@ const registrationSchema = new mongoose.Schema(
 registrationSchema.pre("save", async function (next) {
   if (this.userid) return next();
 
-  const year = new Date().getFullYear();
+  const year = this.sessionYear || new Date().getFullYear();
 
   // 🔍 is year ka last userid nikalo
   const lastRegistration = await this.constructor

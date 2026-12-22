@@ -505,15 +505,34 @@ export const getallPayments = async (req, res) => {
       if (endDate) match.paymentDate.$lte = new Date(endDate);
     }
 
-    // 🗓️ Session Year Filter
+    // 🗓️ Session Year Filter (applied after registration lookup so 2027+ students' fees show under their sessionYear)
+    let sessionYearMatch = [];
     if (sessionYear && sessionYear !== "All" && sessionYear !== "") {
       const yearInt = parseInt(sessionYear, 10);
       if (!isNaN(yearInt)) {
         const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
         const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
-        match.paymentDate = match.paymentDate || {};
-        if (!match.paymentDate.$gte) match.paymentDate.$gte = start;
-        if (!match.paymentDate.$lte) match.paymentDate.$lte = end;
+        sessionYearMatch = [
+          {
+            $match: {
+              $or: [
+                { "registration.sessionYear": String(yearInt) },
+                {
+                  $and: [
+                    {
+                      $or: [
+                        { "registration.sessionYear": { $exists: false } },
+                        { "registration.sessionYear": null },
+                        { "registration.sessionYear": "" },
+                      ],
+                    },
+                    { paymentDate: { $gte: start, $lte: end } },
+                  ],
+                },
+              ],
+            },
+          },
+        ];
       }
     }
 
@@ -528,6 +547,8 @@ export const getallPayments = async (req, res) => {
         },
       },
       { $unwind: "$registration" },
+
+      ...sessionYearMatch,
 
       // 🔐 BRANCH FILTER (APPLIED BEFORE POPULATION)
       ...(loggedInUser.email === "ankul@gmail.com"
