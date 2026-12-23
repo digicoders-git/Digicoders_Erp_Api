@@ -30,10 +30,147 @@ export const recordPayment = async (req, res) => {
       remark,
       nextDueDate,
       dueRemark,
+      cashAmount,
+      onlineAmount,
+      onlineMode,
     } = req.body;
 
     // Validate payment
-    if (!registrationId || !amount || !mode) {
+    if (!registrationId || !mode) {
+      return res.status(400).json({
+        success: false,
+        message: "Registration ID and payment mode are required",
+      });
+    }
+
+    // Handle split payment (Cash + Online Both)
+    if (mode === "both") {
+      const cashAmt = Number(cashAmount);
+      const onlineAmt = Number(onlineAmount);
+      if (isNaN(cashAmt) || cashAmt <= 0 || isNaN(onlineAmt) || onlineAmt <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Both Cash Amount and Online Amount must be positive numbers",
+        });
+      }
+      const safeOnlineMode = ["upi_qr", "online", "pos"].includes(onlineMode) ? onlineMode : "upi_qr";
+      if (!tnxId) {
+        return res.status(400).json({
+          success: false,
+          message: "Transaction ID / UTR is required for the online payment part",
+        });
+      }
+
+      const registration = await Registration.findById(registrationId);
+      if (!registration) {
+        return res.status(404).json({
+          success: false,
+          message: "Registration not found",
+        });
+      }
+
+      const admin = req.student || req.user;
+      const img = req.file;
+      const totalSplitAmount = cashAmt + onlineAmt;
+      const cashPaidAmount = Number(registration.paidAmount) + cashAmt;
+      const cashDueAmount = Math.max(Number(registration.dueAmount) - cashAmt, 0);
+
+      const cashFeeData = {
+        registrationId,
+        totalFee: registration.totalFee,
+        finalFee: registration.finalFee,
+        paidAmount: cashPaidAmount,
+        amount: cashAmt,
+        dueAmount: cashDueAmount,
+        paymentType,
+        mode: "cash",
+        tnxStatus: "paid",
+        tnxId: `cash_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+        remark: remark
+          ? `[Split: Cash + ${safeOnlineMode.toUpperCase()}] ${remark}`
+          : `Split Payment (Cash part)`,
+        paidBy: admin?._id,
+      };
+      const cashFee = await Fee.create(cashFeeData);
+
+      const onlineTnxStatus = safeOnlineMode === "pos" ? "paid" : "pending";
+      const onlineFeeData = {
+        registrationId,
+        totalFee: registration.totalFee,
+        finalFee: registration.finalFee,
+        paidAmount:
+          safeOnlineMode === "pos" ? cashPaidAmount + onlineAmt : cashPaidAmount,
+        amount: onlineAmt,
+        dueAmount:
+          safeOnlineMode === "pos"
+            ? Math.max(cashDueAmount - onlineAmt, 0)
+            : cashDueAmount,
+        paymentType,
+        mode: safeOnlineMode,
+        tnxStatus: onlineTnxStatus,
+        tnxId,
+        remark: remark
+          ? `[Split: Cash + ${safeOnlineMode.toUpperCase()}] ${remark}`
+          : `Split Payment (${safeOnlineMode.toUpperCase()} part)`,
+        paidBy: admin?._id,
+      };
+      if (safeOnlineMode === "upi_qr" && qrcode) {
+        onlineFeeData.qrcode = qrcode;
+      }
+      if (img) {
+        onlineFeeData.image = {
+          url: `/uploads/${img.filename}`,
+          public_id: img?.filename,
+        };
+      }
+      const onlineFee = await Fee.create(onlineFeeData);
+
+      await syncRegistrationFees(registration._id);
+
+      const updatedReg = await Registration.findById(registration._id);
+      if (updatedReg && updatedReg.dueAmount === 0) {
+        cashFee.tnxStatus = "full paid";
+        await cashFee.save();
+        if (onlineTnxStatus === "paid") {
+          onlineFee.tnxStatus = "full paid";
+          await onlineFee.save();
+        }
+      }
+
+      try {
+        const notifiedAmount = safeOnlineMode === "pos" ? totalSplitAmount : cashAmt;
+        await sendSmsInstallmentReceived(registration.mobile, registration.studentName, notifiedAmount);
+        await sendInstallmentReceivedEmail(registration.email, {
+          studentName: registration.studentName,
+          amount: notifiedAmount,
+          dueAmount: updatedReg?.dueAmount > 0 ? updatedReg.dueAmount : null,
+        });
+      } catch (error) {
+        console.error("Notification failed:", error);
+      }
+
+      if (nextDueDate !== undefined || dueRemark !== undefined) {
+        if (updatedReg) {
+          if (nextDueDate !== undefined) {
+            updatedReg.nextDueDate = nextDueDate ? new Date(nextDueDate) : null;
+          }
+          if (dueRemark !== undefined) {
+            updatedReg.dueRemark = dueRemark;
+          }
+          await updatedReg.save();
+        }
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: "Split payment (Cash + Online) recorded successfully",
+        id: cashFee._id,
+        fee: cashFee,
+        onlineFee,
+      });
+    }
+
+    if (!amount) {
       return res.status(400).json({
         success: false,
         message: "Registration ID, amount and payment mode are required",
