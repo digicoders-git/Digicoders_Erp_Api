@@ -24,7 +24,12 @@ const isBranchAllowed = (user, branchId) => {
 // ➤ Create Batch
 export const createBatch = async (req, res) => {
   try {
-    const { batchName, startDate, teacher, branch, room, classTime, subject, wpLink, gmeetLink } = req.body;
+    const { batchName, startDate, teacher, branch, room, classTime, subject, wpLink, gmeetLink, sessionYear } = req.body;
+    const activeSessionYear =
+      (sessionYear && sessionYear !== "All" ? sessionYear : null) ||
+      (req.query.sessionYear && req.query.sessionYear !== "All" ? req.query.sessionYear : null) ||
+      (req.headers["x-session-year"] && req.headers["x-session-year"] !== "All" ? req.headers["x-session-year"] : null) ||
+      String(new Date(startDate).getFullYear() || new Date().getFullYear());
 
     // Validation
     if (!batchName || !startDate || !teacher || !branch || !classTime || !subject) {
@@ -57,6 +62,7 @@ export const createBatch = async (req, res) => {
       classTime,
       subject,
       startDate,
+      sessionYear: String(activeSessionYear),
       teacher,
       branch,
       wpLink,
@@ -124,7 +130,15 @@ export const getBatches = async (req, res) => {
       if (!isNaN(yearInt)) {
         const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
         const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
-        filter.startDate = { $gte: start, $lte: end };
+        filter.$and = filter.$and || [];
+        filter.$and.push({
+          $or: [
+            { sessionYear: String(yearInt) },
+            { sessionYear: { $exists: false }, startDate: { $gte: start, $lte: end } },
+            { sessionYear: null, startDate: { $gte: start, $lte: end } },
+            { sessionYear: "", startDate: { $gte: start, $lte: end } },
+          ],
+        });
       }
     }
 

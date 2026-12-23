@@ -7,6 +7,10 @@ const batchSchema = new mongoose.Schema({
   subject: String,
   trainingType: { type: mongoose.Schema.Types.ObjectId, ref: "Tranning" },
   startDate: Date,
+  sessionYear: {
+    type: String,
+    default: () => String(new Date().getFullYear()),
+  },
   isActive: {
     type: Boolean,
     default: true,
