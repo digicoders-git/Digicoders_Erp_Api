@@ -806,6 +806,8 @@ export const getallPayments = async (req, res) => {
       },
       { $unwind: "$registration" },
 
+      ...sessionYearMatch,
+
       ...(loggedInUser.email === "ankul@gmail.com"
         ? [
           {
