@@ -195,6 +195,36 @@ export const getAllWorkshops = async (req, res) => {
   }
 };
 
+export const getWorkshopById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid workshop ID" });
+    }
+    const workshop = await Workshop.findById(id)
+      .populate("college", "name shortName state district address contacts")
+      .populate("teachers", "name phone")
+      .populate("branch", "name location")
+      .lean();
+
+    if (!workshop) {
+      return res.status(404).json({ success: false, message: "Workshop not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: workshop,
+    });
+  } catch (error) {
+    console.error("Error fetching workshop by ID:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error fetching workshop",
+      error: error.message,
+    });
+  }
+};
+
 export const updateWorkshop = async (req, res) => {
   try {
     const { id } = req.params;
