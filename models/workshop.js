@@ -40,6 +40,12 @@ const workshopSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    degreeYears: [
+      {
+        degree: { type: String, trim: true, default: "" },
+        years: { type: [String], default: [] },
+      },
+    ],
     remark: {
       type: String,
       trim: true,

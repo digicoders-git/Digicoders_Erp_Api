@@ -13,6 +13,7 @@ export const createWorkshop = async (req, res) => {
       mode,
       degrees,
       eduYears,
+      degreeYears,
       remark,
       sessionYear,
     } = req.body;
@@ -29,6 +30,26 @@ export const createWorkshop = async (req, res) => {
       (req.query.sessionYear && req.query.sessionYear !== "All" ? req.query.sessionYear : null) ||
       String(new Date(date).getFullYear() || new Date().getFullYear());
 
+    const cleanedDegreeYears = Array.isArray(degreeYears)
+      ? degreeYears
+          .filter((dy) => dy && dy.degree)
+          .map((dy) => ({
+            degree: String(dy.degree).trim(),
+            years: Array.isArray(dy.years) ? dy.years : [],
+          }))
+      : [];
+
+    const flatDegrees = cleanedDegreeYears.length
+      ? cleanedDegreeYears.map((dy) => dy.degree)
+      : Array.isArray(degrees)
+      ? degrees
+      : [];
+    const flatYears = cleanedDegreeYears.length
+      ? [...new Set(cleanedDegreeYears.flatMap((dy) => dy.years || []))]
+      : Array.isArray(eduYears)
+      ? eduYears
+      : [];
+
     const workshop = await Workshop.create({
       college,
       workshopName: workshopName.trim(),
@@ -36,8 +57,9 @@ export const createWorkshop = async (req, res) => {
       teachers: Array.isArray(teachers) ? teachers : [],
       branch,
       mode: mode === "Online" ? "Online" : "Offline",
-      degrees: Array.isArray(degrees) ? degrees : [],
-      eduYears: Array.isArray(eduYears) ? eduYears : [],
+      degrees: flatDegrees,
+      eduYears: flatYears,
+      degreeYears: cleanedDegreeYears,
       remark: remark ? remark.trim() : "",
       sessionYear: String(activeSessionYear),
       addedBy: req.user?._id,
@@ -180,6 +202,17 @@ export const updateWorkshop = async (req, res) => {
     if (updates.workshopName) updates.workshopName = updates.workshopName.trim();
     if (updates.date) updates.date = new Date(updates.date);
     if (updates.remark !== undefined) updates.remark = String(updates.remark).trim();
+    if (Array.isArray(updates.degreeYears)) {
+      const cleaned = updates.degreeYears
+        .filter((dy) => dy && dy.degree)
+        .map((dy) => ({
+          degree: String(dy.degree).trim(),
+          years: Array.isArray(dy.years) ? dy.years : [],
+        }));
+      updates.degreeYears = cleaned;
+      updates.degrees = cleaned.map((dy) => dy.degree);
+      updates.eduYears = [...new Set(cleaned.flatMap((dy) => dy.years || []))];
+    }
 
     const updated = await Workshop.findByIdAndUpdate(
       id,
