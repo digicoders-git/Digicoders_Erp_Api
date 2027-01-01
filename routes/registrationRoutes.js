@@ -22,6 +22,7 @@ import {
   toggleCancelRegistration,
   checkOldStudentStatus,
   verifyStudentRegistration,
+  getIncentiveReport,
 } from "../controllers/registrationController.js";
 import { bulkImportRegistrations } from "../controllers/bulkImportController.js";
 import { auth } from "../middleware/auth.js";
@@ -53,6 +54,7 @@ router.get("/check-registration/:identifier", verifyStudentRegistration);
 
 // Admin routes (admin authentication required)
 router.get("/all", auth, getAllRegistrations);
+router.get("/incentive-report", auth, getIncentiveReport);
 
 router.get("/user", auth, getRegistration);
 

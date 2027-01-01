@@ -2960,3 +2960,248 @@ export const verifyStudentRegistration = async (req, res) => {
   }
 };
 
+// 📊 Incentive Report: All Students with Date, Month, HR filters, Drill-down Summary Cards, and Sorting
+export const getIncentiveReport = async (req, res) => {
+  try {
+    const {
+      page = 1,
+      limit = 25,
+      hrName,
+      month,
+      startDate,
+      endDate,
+      search = "",
+      sortBy = "createdAt",
+      sortOrder = "desc",
+      drillFilter = "all",
+      all = "false",
+    } = req.query;
+
+    const sessionYear = req.headers["x-session-year"] || req.query.sessionYear;
+    const logdInUser = req.user;
+    const baseFilter = {};
+
+    // Role-based branch restriction
+    if (logdInUser.role !== "Super Admin") {
+      if (logdInUser.email === "ankul@gmail.com") {
+        baseFilter.branch = {
+          $in: [
+            new mongoose.Types.ObjectId("69eb32bc8e8bb1433f7cbc25"),
+            new mongoose.Types.ObjectId("69eb32d28e8bb1433f7cbc4e"),
+          ],
+        };
+      } else if (logdInUser.email !== "roshaniyadav474304@gmail.com") {
+        baseFilter.branch = new mongoose.Types.ObjectId(logdInUser.branch);
+      }
+    }
+
+    // HR Filter
+    if (hrName && hrName !== "All") {
+      baseFilter.hrName = new mongoose.Types.ObjectId(hrName);
+    }
+
+    // Month filter (YYYY-MM) or Date range filter
+    if (month && month !== "All" && month !== "") {
+      const [yStr, mStr] = String(month).split("-");
+      if (yStr && mStr) {
+        const y = parseInt(yStr, 10);
+        const m = parseInt(mStr, 10);
+        baseFilter.createdAt = {
+          $gte: new Date(y, m - 1, 1, 0, 0, 0, 0),
+          $lte: new Date(y, m, 0, 23, 59, 59, 999),
+        };
+      }
+    } else if (startDate || endDate) {
+      baseFilter.createdAt = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        s.setHours(0, 0, 0, 0);
+        baseFilter.createdAt.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        e.setHours(23, 59, 59, 999);
+        baseFilter.createdAt.$lte = e;
+      }
+    }
+
+    // Session Year filter
+    if (sessionYear && sessionYear !== "All" && sessionYear !== "") {
+      const yearInt = parseInt(sessionYear, 10);
+      if (!isNaN(yearInt)) {
+        const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
+        const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+        baseFilter.$and = baseFilter.$and || [];
+        baseFilter.$and.push({
+          $or: [
+            { sessionYear: String(yearInt) },
+            { sessionYear: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: null, createdAt: { $gte: start, $lte: end } },
+            { sessionYear: "", createdAt: { $gte: start, $lte: end } },
+          ],
+        });
+      }
+    }
+
+    // Search filter
+    if (search && search.trim()) {
+      const rx = { $regex: search.trim(), $options: "i" };
+      baseFilter.$and = baseFilter.$and || [];
+      baseFilter.$and.push({
+        $or: [
+          { studentName: rx },
+          { userid: rx },
+          { mobile: rx },
+          { remark: rx },
+          { dueRemark: rx },
+          { discountRemark: rx },
+        ],
+      });
+    }
+
+    // Compute accurate summary counts across ALL matching students (before drillFilter)
+    const [summaryAgg] = await Registration.aggregate([
+      { $match: baseFilter },
+      {
+        $group: {
+          _id: null,
+          totalStudents: { $sum: 1 },
+          cancelledCount: {
+            $sum: { $cond: [{ $eq: ["$isCancelled", true] }, 1, 0] },
+          },
+          fullPaidCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ["$isCancelled", true] },
+                    {
+                      $or: [
+                        { $eq: ["$trainingFeeStatus", "full paid"] },
+                        { $lte: [{ $ifNull: ["$dueAmount", 0] }, 0] },
+                      ],
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          dueCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $ne: ["$isCancelled", true] },
+                    { $ne: ["$trainingFeeStatus", "full paid"] },
+                    { $gt: [{ $ifNull: ["$dueAmount", 0] }, 0] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          totalFinalFee: {
+            $sum: {
+              $cond: [{ $ne: ["$isCancelled", true] }, { $ifNull: ["$finalFee", 0] }, 0],
+            },
+          },
+          totalPaidAmount: {
+            $sum: {
+              $cond: [{ $ne: ["$isCancelled", true] }, { $ifNull: ["$paidAmount", 0] }, 0],
+            },
+          },
+          totalDueAmount: {
+            $sum: {
+              $cond: [{ $ne: ["$isCancelled", true] }, { $ifNull: ["$dueAmount", 0] }, 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const summary = summaryAgg || {
+      totalStudents: 0,
+      cancelledCount: 0,
+      fullPaidCount: 0,
+      dueCount: 0,
+      totalFinalFee: 0,
+      totalPaidAmount: 0,
+      totalDueAmount: 0,
+    };
+
+    // Apply drill-down filter for table rows
+    const tableFilter = { ...baseFilter };
+    if (drillFilter === "cancelled") {
+      tableFilter.isCancelled = true;
+    } else if (drillFilter === "full_paid") {
+      tableFilter.isCancelled = { $ne: true };
+      tableFilter.$and = [...(tableFilter.$and || []), {
+        $or: [
+          { trainingFeeStatus: "full paid" },
+          { dueAmount: { $lte: 0 } },
+        ],
+      }];
+    } else if (drillFilter === "due") {
+      tableFilter.isCancelled = { $ne: true };
+      tableFilter.trainingFeeStatus = { $ne: "full paid" };
+      tableFilter.dueAmount = { $gt: 0 };
+    }
+
+    const allowedSortFields = [
+      "createdAt",
+      "studentName",
+      "userid",
+      "totalFee",
+      "discount",
+      "finalFee",
+      "paidAmount",
+      "dueAmount",
+    ];
+    const sortField = allowedSortFields.includes(sortBy) ? sortBy : "createdAt";
+    const sortDir = sortOrder === "asc" ? 1 : -1;
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 25);
+    const skip = (pageNum - 1) * limitNum;
+
+    let query = Registration.find(tableFilter)
+      .select(
+        "userid studentName totalFee discount finalFee paidAmount dueAmount trainingFeeStatus status isCancelled remark dueRemark discountRemark hrName collegeName createdAt sessionYear"
+      )
+      .populate("hrName", "name")
+      .populate("collegeName", "name")
+      .sort({ [sortField]: sortDir });
+
+    if (all !== "true") {
+      query = query.skip(skip).limit(limitNum);
+    }
+
+    const [rows, total] = await Promise.all([
+      query.lean(),
+      Registration.countDocuments(tableFilter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      data: rows,
+      summary,
+      pagination: {
+        currentPage: pageNum,
+        totalPages: Math.ceil(total / limitNum) || 0,
+        totalRecords: total,
+        limit: limitNum,
+      },
+    });
+  } catch (error) {
+    console.error("Error in getIncentiveReport:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error fetching incentive report",
+      error: error.message,
+    });
+  }
+};
+
