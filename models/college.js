@@ -8,10 +8,22 @@ const collegeSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    shortName: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     district: String,
     state: String,
     address: String,
     course: [String],
+    contacts: [
+      {
+        designation: { type: String, trim: true, default: "" },
+        name: { type: String, trim: true, default: "" },
+        mobile: { type: String, trim: true, default: "" },
+      },
+    ],
     tpoNo1: String,
     tpoNo2: String,
     hodNo: String,

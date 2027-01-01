@@ -163,13 +163,17 @@ export const getAllColleges = async (req, res) => {
     if (search) {
       filter.$or = [
         { name: { $regex: search, $options: "i" } },
+        { shortName: { $regex: search, $options: "i" } },
         { district: { $regex: search, $options: "i" } },
         { state: { $regex: search, $options: "i" } },
         { course: { $regex: search, $options: "i" } },
         { address: { $regex: search, $options: "i" } },
         { tpoNo1: { $regex: search, $options: "i" } },
         { tpoNo2: { $regex: search, $options: "i" } },
-        { hodNo: { $regex: search, $options: "i" } }
+        { hodNo: { $regex: search, $options: "i" } },
+        { "contacts.name": { $regex: search, $options: "i" } },
+        { "contacts.mobile": { $regex: search, $options: "i" } },
+        { "contacts.designation": { $regex: search, $options: "i" } },
       ];
     }
 
@@ -338,10 +342,12 @@ export const addCollege = async (req, res) => {
   try {
     const { 
       name, 
+      shortName,
       district, 
       state, 
       address, 
       course, 
+      contacts,
       tpoNo1, 
       tpoNo2, 
       hodNo 
@@ -368,10 +374,12 @@ export const addCollege = async (req, res) => {
 
     const newCollege = await College.create({
       name: name.trim(),
+      shortName: shortName ? shortName.trim() : "",
       district,
       state,
       address,
       course,
+      contacts: Array.isArray(contacts) ? contacts : [],
       tpoNo1,
       tpoNo2,
       hodNo,
