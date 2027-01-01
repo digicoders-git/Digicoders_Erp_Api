@@ -42,6 +42,7 @@ import certificationRoutes from "./routes/certificationRoutes.js";
 import settingRoutes from "./routes/settingRoutes.js";
 import projectReportRoutes from "./routes/projectReportRoutes.js";
 import certificateDataRoutes from "./routes/certificateDataRoutes.js";
+import workshopRoutes from "./routes/workshopRoutes.js";
 
 import { scheduleBatchReminders } from "./utils/batchReminderScheduler.js";
 import { razorpayWebhook } from "./controllers/razorpayWebhook.js";
@@ -163,6 +164,7 @@ app.use("/api/student", studentRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/lms", lmsRoutes);
 app.use("/api/referrals", referralRoutes);
+app.use("/api/workshops", workshopRoutes);
 app.use("/api/batch-reminders", batchReminderRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/certification", certificationRoutes);
