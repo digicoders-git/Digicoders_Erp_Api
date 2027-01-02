@@ -39,8 +39,10 @@ const permissions = [
 
   // Reports
   { name: 'view_registration_reports', description: 'View registration reports', category: 'report' },
+  { name: 'view_incentive_report', description: 'View incentive report', category: 'reports' },
 
   // Settings
+  { name: 'manage_workshops', description: 'Manage workshops', category: 'settings' },
   { name: 'manage_duration', description: 'Manage training duration', category: 'setting' },
   { name: 'manage_training', description: 'Manage training types', category: 'setting' },
   { name: 'manage_technology', description: 'Manage technologies', category: 'setting' },

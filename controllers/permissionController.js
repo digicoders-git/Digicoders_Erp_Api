@@ -19,6 +19,34 @@ export const getAllPermissions = async (req, res) => {
       permissions = adminPermissions ? adminPermissions.permissions : [];
       console.log(`Admin ${req.user.name} has ${permissions.length} permissions`);
     } else {
+      // Ensure new module permissions exist in DB
+      await Promise.all([
+        Permission.updateOne(
+          { name: "view_incentive_report" },
+          {
+            $setOnInsert: {
+              name: "view_incentive_report",
+              description: "View incentive report",
+              category: "reports",
+              isActive: true,
+            },
+          },
+          { upsert: true }
+        ),
+        Permission.updateOne(
+          { name: "manage_workshops" },
+          {
+            $setOnInsert: {
+              name: "manage_workshops",
+              description: "Manage workshops",
+              category: "settings",
+              isActive: true,
+            },
+          },
+          { upsert: true }
+        ),
+      ]);
+
       // Super Admin can see all permissions
       permissions = await Permission.find().sort({ category: 1, name: 1 });
       console.log(`Found ${permissions.length} permissions`);
