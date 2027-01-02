@@ -130,13 +130,24 @@ export const getBatches = async (req, res) => {
       if (!isNaN(yearInt)) {
         const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
         const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
+        const legacyDateFilter =
+          yearInt === 2026
+            ? {
+                $or: [
+                  { startDate: { $lte: end } },
+                  { startDate: { $exists: false } },
+                  { startDate: null },
+                ],
+              }
+            : { startDate: { $gte: start, $lte: end } };
+
         filter.$and = filter.$and || [];
         filter.$and.push({
           $or: [
             { sessionYear: String(yearInt) },
-            { sessionYear: { $exists: false }, startDate: { $gte: start, $lte: end } },
-            { sessionYear: null, startDate: { $gte: start, $lte: end } },
-            { sessionYear: "", startDate: { $gte: start, $lte: end } },
+            { sessionYear: { $exists: false }, ...legacyDateFilter },
+            { sessionYear: null, ...legacyDateFilter },
+            { sessionYear: "", ...legacyDateFilter },
           ],
         });
       }
