@@ -95,11 +95,11 @@ export const getAllWorkshops = async (req, res) => {
       college,
       branch,
       mode,
+      workshopYear,
       sortBy = "date",
       sortOrder = "desc",
     } = req.query;
 
-    const sessionYear = req.headers["x-session-year"] || req.query.sessionYear;
     const filter = {};
 
     if (college && college !== "All") {
@@ -112,8 +112,8 @@ export const getAllWorkshops = async (req, res) => {
       filter.mode = mode;
     }
 
-    if (sessionYear && sessionYear !== "All" && sessionYear !== "") {
-      const yearInt = parseInt(sessionYear, 10);
+    if (workshopYear && workshopYear !== "All" && workshopYear !== "") {
+      const yearInt = parseInt(workshopYear, 10);
       if (!isNaN(yearInt)) {
         const start = new Date(`${yearInt}-01-01T00:00:00.000Z`);
         const end = new Date(`${yearInt}-12-31T23:59:59.999Z`);
