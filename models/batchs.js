@@ -9,7 +9,6 @@ const batchSchema = new mongoose.Schema({
   startDate: Date,
   sessionYear: {
     type: String,
-    default: () => String(new Date().getFullYear()),
   },
   isActive: {
     type: Boolean,
